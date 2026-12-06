@@ -8,6 +8,7 @@ export const buildMockStory = (overrides?: Partial<StoryType>): StoryType => ({
   content: faker.lorem.sentence(),
   textColor: "#fff",
   textBgColor: "transparent",
+  textPosition: { x: 50, y: 50 },
   mediaUrl: "",
   mediaType: "text",
   backgroundColor: "#1d4ed8",
@@ -16,7 +17,7 @@ export const buildMockStory = (overrides?: Partial<StoryType>): StoryType => ({
   likedBy: [],
   createdAt: faker.date.recent().toISOString(),
   updatedAt: faker.date.recent().toISOString(),
-  ...overrides
+  ...overrides,
 });
 
 export const buildMockUserWithStories = (
@@ -31,6 +32,6 @@ export const buildMockUserWithStories = (
     username: user.username,
     profilePicture: user.profilePicture,
     stories: [buildMockStory({ user })],
-    ...overrides
+    ...overrides,
   };
 };

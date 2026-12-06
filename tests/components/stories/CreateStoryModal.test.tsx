@@ -404,4 +404,156 @@ describe("CreateStoryModal", () => {
     expect(useCreatePublicationModal.getState().open).toBe(false);
     expect(useCreatePublicationModal.getState().publicationType).toBeNull();
   });
+
+  it("permite reposicionar el texto en 2D con el manejador respetando márgenes seguros y envía textPosition en FormData", async () => {
+    const user = userEvent.setup();
+    let capturedTextPosition = "";
+
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(400);
+    vi.spyOn(HTMLTextAreaElement.prototype, "offsetWidth", "get").mockReturnValue(100);
+    vi.spyOn(HTMLTextAreaElement.prototype, "offsetHeight", "get").mockReturnValue(60);
+
+    server.use(
+      http.post("/api/stories/create", async ({ request }) => {
+        const rawBody = await request.text();
+        const match = rawBody.match(/name="textPosition"\r?\n\r?\n([^\r\n]*)/);
+        capturedTextPosition = match?.[1] ?? "";
+        return HttpResponse.json({ data: buildMockStory() });
+      })
+    );
+
+    renderModal();
+
+    const textarea = screen.getByPlaceholderText("¿Qué estás pensando?");
+    await user.type(textarea, "Hola mundo");
+
+    const dragHandle = screen.getByRole("button", { name: "Mover texto" });
+
+    // 1. Arrastrar dentro del área segura (+60px en X => +15% => 65%, -90px en Y => -15% => 35%)
+    fireEvent.pointerDown(dragHandle, { pointerId: 1, button: 0, clientX: 200, clientY: 300 });
+    expect(screen.getByTestId("story-safe-zone-guide")).toBeInTheDocument();
+
+    fireEvent.pointerMove(dragHandle, { pointerId: 1, clientX: 260, clientY: 210 });
+    fireEvent.pointerUp(dragHandle, { pointerId: 1, clientX: 260, clientY: 210 });
+
+    expect(screen.queryByTestId("story-safe-zone-guide")).not.toBeInTheDocument();
+    expect(textarea).toHaveAttribute("data-position-x", "65");
+    expect(textarea).toHaveAttribute("data-position-y", "35");
+
+    // 2. Intentar arrastrar fuera de los bordes (extremo inferior-derecho):
+    // maxCenterX = 400 - 20 - 50 = 330px (82.5%), maxCenterY = 600 - 112 - 30 = 458px (76.33%)
+    fireEvent.pointerDown(dragHandle, { pointerId: 1, button: 0, clientX: 260, clientY: 210 });
+    fireEvent.pointerMove(dragHandle, { pointerId: 1, clientX: 9999, clientY: 9999 });
+    fireEvent.pointerUp(dragHandle, { pointerId: 1, clientX: 9999, clientY: 9999 });
+
+    expect(textarea).toHaveAttribute("data-position-x", "82.5");
+    expect(textarea).toHaveAttribute("data-position-y", "76.33");
+
+    // 3. Publicar historia y verificar las coordenadas serializadas en FormData
+    await user.click(screen.getByRole("button", { name: "Publicar historia" }));
+
+    await waitFor(() => {
+      expect(useCreatePublicationModal.getState().open).toBe(false);
+    });
+
+    expect(JSON.parse(capturedTextPosition)).toEqual({ x: 82.5, y: 76.33 });
+  });
+
+  it("distingue clic de edición (< 5px) frente a arrastre directo (>= 5px) sobre el textarea desenfocado", async () => {
+    const user = userEvent.setup();
+
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(400);
+    vi.spyOn(HTMLTextAreaElement.prototype, "offsetWidth", "get").mockReturnValue(120);
+    vi.spyOn(HTMLTextAreaElement.prototype, "offsetHeight", "get").mockReturnValue(50);
+
+    renderModal();
+
+    const textarea = screen.getByPlaceholderText("¿Qué estás pensando?");
+    const canvas = screen.getByTestId("story-canvas");
+
+    await user.type(textarea, "Texto movible");
+
+    // Desenfocar haciendo pointerDown sobre el lienzo vacío
+    fireEvent.pointerDown(canvas);
+    expect(document.activeElement).not.toBe(textarea);
+
+    // Movimiento menor a 5px no debe alterar la posición inicial (50, 50)
+    fireEvent.pointerDown(textarea, { pointerId: 2, button: 0, clientX: 200, clientY: 300 });
+    fireEvent.pointerMove(textarea, { pointerId: 2, clientX: 202, clientY: 303 });
+    fireEvent.pointerUp(textarea, { pointerId: 2, clientX: 202, clientY: 303 });
+
+    expect(textarea).toHaveAttribute("data-position-x", "50");
+    expect(textarea).toHaveAttribute("data-position-y", "50");
+
+    // Movimiento >= 5px con el textarea desenfocado reposiciona directamente (-80px X => 30%, +60px Y => 60%)
+    fireEvent.pointerDown(textarea, { pointerId: 3, button: 0, clientX: 200, clientY: 300 });
+    fireEvent.pointerMove(textarea, { pointerId: 3, clientX: 120, clientY: 360 });
+    fireEvent.pointerUp(textarea, { pointerId: 3, clientX: 120, clientY: 360 });
+
+    expect(textarea).toHaveAttribute("data-position-x", "30");
+    expect(textarea).toHaveAttribute("data-position-y", "60");
+  });
+
+  it("auto-ajusta la posición hacia adentro cuando el texto crece cerca de un margen y soporta teclado, doble clic y reset al cerrar", async () => {
+    const user = userEvent.setup();
+    let dynamicWidth = 80;
+
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(400);
+    vi.spyOn(HTMLTextAreaElement.prototype, "offsetWidth", "get").mockImplementation(
+      () => dynamicWidth
+    );
+
+    renderModal();
+
+    const textarea = screen.getByPlaceholderText("¿Qué estás pensando?");
+    await user.type(textarea, "Corto");
+
+    const dragHandle = screen.getByRole("button", { name: "Mover texto" });
+
+    // Empujar al extremo inferior-derecho con texto pequeño (width=80, scrollHeight=40):
+    // maxCenterX = 400 - 20 - 40 = 340 (85%), maxCenterY = 600 - 112 - 20 = 468 (78%)
+    fireEvent.pointerDown(dragHandle, { pointerId: 1, button: 0, clientX: 200, clientY: 300 });
+    fireEvent.pointerMove(dragHandle, { pointerId: 1, clientX: 900, clientY: 900 });
+    fireEvent.pointerUp(dragHandle, { pointerId: 1, clientX: 900, clientY: 900 });
+
+    expect(textarea).toHaveAttribute("data-position-x", "85");
+    expect(textarea).toHaveAttribute("data-position-y", "78");
+
+    // Al escribir más contenido y crecer la caja (width=240, scrollHeight=200), se auto-ajusta hacia adentro:
+    // nuevo maxCenterX = 400 - 20 - 120 = 260 (65%), nuevo maxCenterY = 600 - 112 - 100 = 388 (64.67%)
+    dynamicWidth = 240;
+    mockTextareaScrollHeight = 200;
+    await user.type(textarea, " más líneas");
+
+    expect(textarea).toHaveAttribute("data-position-x", "65");
+    expect(textarea).toHaveAttribute("data-position-y", "64.67");
+
+    // Navegación por teclado en el manejador: ArrowLeft (-2%) y Shift+ArrowUp (-5%)
+    fireEvent.keyDown(dragHandle, { key: "ArrowLeft" });
+    expect(textarea).toHaveAttribute("data-position-x", "63");
+
+    fireEvent.keyDown(dragHandle, { key: "ArrowUp", shiftKey: true });
+    expect(textarea).toHaveAttribute("data-position-y", "59.67");
+
+    // Doble clic en el manejador restablece al centro (50, 50)
+    fireEvent.doubleClick(dragHandle);
+    expect(textarea).toHaveAttribute("data-position-x", "50");
+    expect(textarea).toHaveAttribute("data-position-y", "50");
+
+    // Mover con tecla ArrowLeft y verificar que al cerrar y reabrir el modal vuelve a (50, 50)
+    fireEvent.keyDown(dragHandle, { key: "ArrowLeft", shiftKey: true });
+    expect(textarea).toHaveAttribute("data-position-x", "45");
+
+    act(() => {
+      useCreatePublicationModal.setState({ open: false, publicationType: null });
+    });
+    act(() => {
+      useCreatePublicationModal.setState({ open: true, publicationType: "story" });
+    });
+
+    const reopenedTextarea = await screen.findByPlaceholderText("¿Qué estás pensando?");
+    expect(reopenedTextarea).toHaveValue("");
+    expect(reopenedTextarea).toHaveAttribute("data-position-x", "50");
+    expect(reopenedTextarea).toHaveAttribute("data-position-y", "50");
+  });
 });

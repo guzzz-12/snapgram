@@ -85,6 +85,10 @@ export type StoryType = {
   content: string;
   textColor: string;
   textBgColor: string;
+  textPosition?: {
+    x: number;
+    y: number;
+  };
   mediaUrl: string;
   mediaType: "text" | "image" | "video";
   backgroundColor: string;

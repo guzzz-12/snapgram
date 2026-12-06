@@ -1,4 +1,5 @@
 import { http, HttpResponse } from "msw";
+import { parseStoryTextPosition } from "@/utils/storyTextPlacement";
 import { buildMockStory, buildMockUserWithStories } from "./factories";
 
 export const handlers = [
@@ -6,7 +7,7 @@ export const handlers = [
     const username = params.username as string;
 
     return HttpResponse.json({
-      data: buildMockUserWithStories({ username })
+      data: buildMockUserWithStories({ username }),
     });
   }),
 
@@ -25,6 +26,7 @@ export const handlers = [
     const backgroundColor = extractField("backgroundColor") ?? "#1d4ed8";
     const textColor = extractField("textColor") ?? "#fff";
     const textBgColor = extractField("textBgColor") ?? "transparent";
+    const textPosition = parseStoryTextPosition(extractField("textPosition"));
     const imageSize =
       (extractField("imageSize") as "cover" | "contain") ?? "cover";
 
@@ -35,28 +37,29 @@ export const handlers = [
         backgroundColor,
         textColor,
         textBgColor,
-        imageSize
-      })
+        textPosition,
+        imageSize,
+      }),
     });
   }),
 
   http.put("/api/likes/story/:storyId", ({ params }) => {
     return HttpResponse.json({
-      data: buildMockStory({ _id: params.storyId as string })
+      data: buildMockStory({ _id: params.storyId as string }),
     });
   }),
 
   http.put("/api/stories/seen/:storyId", ({ params }) => {
     return HttpResponse.json({
-      message: `Historia ${params.storyId} marcada como vista`
+      message: `Historia ${params.storyId} marcada como vista`,
     });
   }),
 
   http.delete("/api/stories/:storyId", ({ params }) => {
     return HttpResponse.json({
       data: {
-        message: `Historia ${params.storyId} eliminada`
-      }
+        message: `Historia ${params.storyId} eliminada`,
+      },
     });
-  })
+  }),
 ];

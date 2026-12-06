@@ -1,149 +1,145 @@
-import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Expand, Image, Minimize, Palette, Plus, TypeOutline } from "lucide-react";
 import StoryColorPicker, { COLORS } from "./StoryColorPicker";
+import StoryTextDragOverlay from "./StoryTextDragOverlay";
 import { Button } from "../ui/button";
-import { Dialog, DialogClose, DialogContent, DialogHeader, DialogOverlay, DialogTitle } from "../ui/dialog";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogHeader,
+  DialogOverlay,
+  DialogTitle,
+} from "../ui/dialog";
 import { Textarea } from "../ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { useCreateStory } from "@/services/stories";
 import useImagePicker from "@/hooks/useImagePicker";
 import { useCreatePublicationModal } from "@/hooks/useCreatePublicationModal";
+import { useStoryTextPlacement } from "@/hooks/useStoryTextPlacement";
+import { cn } from "@/lib/utils";
 
-const TEXT_BG_COLORS: ("transparent" | "#fff" | "#000")[] = ["transparent", "#fff", "#000"];
+const TEXT_BG_COLORS: ("transparent" | "#fff" | "#000")[] = [
+  "transparent",
+  "#fff",
+  "#000",
+];
 
 const CreateStoryModal = () => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const prevTextRef = useRef("");
 
   const [storyTextContent, setStoryTextContent] = useState("");
-  const [charLimitReached, setCharLimitReached] = useState(false);
-  const [isPasted, setIsPasted] = useState(false);
   const [storyTextColor, setStoryTextColor] = useState<"#fff" | "#000">("#fff");
-  const [storyTextBgColor, setStoryTextBgColor] = useState<"transparent" | "#fff" | "#000">(TEXT_BG_COLORS[0]);
-  const [selectdBgColor, setSelectedBgColor] = useState<{ name: string, value: string }>( COLORS[0] );
+  const [storyTextBgColor, setStoryTextBgColor] = useState<
+    "transparent" | "#fff" | "#000"
+  >(TEXT_BG_COLORS[0]);
+  const [selectdBgColor, setSelectedBgColor] = useState<{
+    name: string;
+    value: string;
+  }>(COLORS[0]);
   const [imageSize, setImageSize] = useState<"cover" | "contain">("cover");
 
-  const { selectedImageFiles, selectedImagePreviews, setSelectedImageFiles, setSelectedImagePreviews, onImagePickHandler} = useImagePicker({fileInputRef});
+  const {
+    selectedImageFiles,
+    selectedImagePreviews,
+    setSelectedImageFiles,
+    setSelectedImagePreviews,
+    onImagePickHandler,
+  } = useImagePicker({ fileInputRef });
 
-  const {open: isOpen, publicationType, setOpen} = useCreatePublicationModal();
+  const { open: isOpen, publicationType, setOpen } = useCreatePublicationModal();
+  const isStoryModalOpen = isOpen && publicationType === "story";
 
+  const {
+    containerRef,
+    textareaRef,
+    textPosition,
+    pixelOffset,
+    maxSafeHeight,
+    layoutMetrics,
+    safeMargins,
+    isDragging,
+    isFocused,
+    alignmentGuides,
+    setIsFocused,
+    resetPlacement,
+    onChangeHandler,
+    onPasteHandler,
+    onCanvasPointerDown,
+    onTextareaPointerDown,
+    onHandlePointerDown,
+    onPointerMove,
+    onPointerUp,
+    onPointerCancel,
+    onHandleKeyDown,
+    onResetPosition,
+  } = useStoryTextPlacement({
+    isOpen: isStoryModalOpen,
+    storyTextContent,
+    setStoryTextContent,
+  });
+
+  // Limpiar todo el estado del creador al cerrar el modal
   useEffect(() => {
-    if (!containerRef.current || !textareaRef.current) {
-      return;
-    }
+    if (!isStoryModalOpen) {
+      setStoryTextContent("");
+      setStoryTextColor("#fff");
+      setStoryTextBgColor(TEXT_BG_COLORS[0]);
+      setSelectedBgColor(COLORS[0]);
+      setImageSize("cover");
+      setSelectedImageFiles([]);
+      setSelectedImagePreviews([]);
+      resetPlacement();
 
-    if (isPasted) {
-      let containerHeight = containerRef.current.clientHeight;
-      let textarea = textareaRef.current;
-      let splittedText = storyTextContent.split("");
-
-      while (textarea.scrollHeight >= (containerHeight - 120)) {
-        splittedText.pop();
-        textarea.value = splittedText.join("");
-        containerHeight = containerRef.current.clientHeight;
-        textarea = textareaRef.current!;
-      }
-
-      setIsPasted(false);
-      setStoryTextContent(splittedText.join(""));
-      prevTextRef.current = storyTextContent;
-      
-    } else {
-      setIsPasted(false);
-
-      const containerHeight = containerRef.current?.clientHeight;
-      const textarea = textareaRef.current;
-      
-      if (textarea.scrollHeight >= (containerHeight - 120)) {
-        setCharLimitReached(true);
-      } else {
-        setCharLimitReached(false);
-      }
-    
-      prevTextRef.current = storyTextContent;
-    }
-  }, [storyTextContent, isPasted]);
-
-  useEffect(() => {
-    return () => {
-      if (!isOpen) {
-        setStoryTextContent("");
-        setSelectedImageFiles([]);
-        setSelectedImagePreviews([]);
-      
-        if(fileInputRef.current) {
-          fileInputRef.current.value = ""
-        };
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
       }
     }
-  }, [isOpen]);
-
-  const onChangeHandler = (e: ChangeEvent<HTMLTextAreaElement>) => {
-    setIsPasted(false);
-
-    if (charLimitReached && e.target.value.length > prevTextRef.current.length) {
-      setStoryTextContent(prevTextRef.current);
-      return false;
-    }
-
-    setStoryTextContent(e.target.value);
-  }
-
-  const onPasteHandler = (e: ClipboardEvent<HTMLTextAreaElement>) => {
-    e.preventDefault();
-
-    const text = e.clipboardData.getData("text/plain");
-
-    setIsPasted(true);
-    setStoryTextContent(text);
-    prevTextRef.current = text;
-  }
+  }, [
+    isStoryModalOpen,
+    resetPlacement,
+    setSelectedImageFiles,
+    setSelectedImagePreviews,
+  ]);
 
   // Alternar el color de fondo del texto (transparente, blanco o negro)
   const toggleTextBgColor = () => {
-    // Obtener el index del color actual
     const index = TEXT_BG_COLORS.indexOf(storyTextBgColor);
-
     if (index === -1) return;
 
-    // Actualizar el index para obtener el siguiente color
     const nextIndex = index + 1 === TEXT_BG_COLORS.length ? 0 : index + 1;
-
-    // Actualizar el color actual
     setStoryTextBgColor(TEXT_BG_COLORS[nextIndex]);
-  }
+  };
 
   // Crear la historia
-  const {createStory, isLoading} = useCreateStory({
+  const { createStory, isLoading } = useCreateStory({
     storyTextContent,
     selectedImageFiles,
     selectdBgColor,
     storyTextColor,
     storyTextBgColor,
-    imageSize
+    imageSize,
+    storyTextPosition: textPosition,
   });
 
   return (
     <Dialog
-      open={isOpen && publicationType === "story"}
-      onOpenChange={isOpen => {
+      open={isStoryModalOpen}
+      onOpenChange={() => {
         if (isLoading) return;
-        setOpen({open: false, publicationType: null});
+        setOpen({ open: false, publicationType: null });
       }}
     >
       <DialogOverlay className="bg-black/80 backdrop-blur-sm" />
 
       <DialogContent className="flex flex-col justify-start w-auto h-[95vh] p-0 aspect-[1/1.7] rounded-lg bg-transparent text-white border-none shadow-none [&>button]:hidden overflow-hidden">
-        <DialogTitle className="sr-only">
-          Crear historia
-        </DialogTitle>
+        <DialogTitle className="sr-only">Crear historia</DialogTitle>
 
         <DialogHeader className="absolute top-0 left-0 w-full p-4 bg-linear-to-b from-black to-transparent z-10">
           <div className="relative w-full py-1">
             <DialogClose asChild>
               <Button
+                type="button"
                 className="absolute top-[50%] left-0 translate-y-[-50%] hover:bg-transparent cursor-pointer"
                 variant="ghost"
                 size="icon"
@@ -154,51 +150,92 @@ const CreateStoryModal = () => {
               </Button>
             </DialogClose>
 
-            <p className="w-full text-xl text-white text-center">
-              Crear historia
-            </p>
+            <p className="w-full text-xl text-white text-center">Crear historia</p>
           </div>
         </DialogHeader>
-          
+
         <div
           ref={containerRef}
+          data-testid="story-canvas"
           style={{
             backgroundColor: selectdBgColor.value,
-            backgroundImage: selectedImagePreviews[0] ? `url(${selectedImagePreviews[0]})` : undefined,
+            backgroundImage: selectedImagePreviews[0]
+              ? `url(${selectedImagePreviews[0]})`
+              : undefined,
             backgroundPosition: "center",
             backgroundSize: imageSize,
             backgroundRepeat: "no-repeat",
           }}
-          className="relative flex justify-center items-center w-full h-full grow p-4 rounded-md overflow-hidden"
+          className="relative flex justify-center items-center w-full h-full grow p-0 rounded-md overflow-hidden"
+          onPointerDown={onCanvasPointerDown}
         >
+          <StoryTextDragOverlay
+            hasText={storyTextContent.length > 0}
+            disabled={isLoading}
+            isDragging={isDragging}
+            pixelOffset={pixelOffset}
+            layoutMetrics={layoutMetrics}
+            safeMargins={safeMargins}
+            alignmentGuides={alignmentGuides}
+            onPointerDown={onHandlePointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerCancel}
+            onKeyDown={onHandleKeyDown}
+            onDoubleClick={onResetPosition}
+          />
+
           <Textarea
             ref={textareaRef}
-            style={{ color: storyTextColor, backgroundColor: storyTextBgColor }}
-            className="flex justify-center items-center w-[auto] max-h-full !text-2xl text-center leading-tight text-shadow-lg font-semibold resize-none bg-transparent shadow-none border-none focus:outline-none focus:border-none focus-visible:outline-none focus-visible:ring-0 placeholder:text-white scrollbar scrollbar-track-transparent scrollbar-thumb-transparent"
+            data-position-x={textPosition.x}
+            data-position-y={textPosition.y}
+            style={{
+              color: storyTextColor,
+              backgroundColor: storyTextBgColor,
+              maxHeight: maxSafeHeight > 0 ? `${maxSafeHeight}px` : "100%",
+              transform: `translate3d(${pixelOffset.x}px, ${pixelOffset.y}px, 0)`,
+            }}
+            className={cn(
+              "flex justify-center items-center w-[auto] max-w-[calc(100%-2.5rem)] min-h-0 px-3 pt-0 pb-2 !text-2xl text-center leading-tight text-shadow-lg font-semibold resize-none bg-transparent shadow-none border-none [overflow-wrap:anywhere] overflow-y-hidden focus:outline-none focus:border-none focus-visible:outline-none focus-visible:ring-0 placeholder:text-white scrollbar scrollbar-track-transparent scrollbar-thumb-transparent z-[5]",
+              isDragging
+                ? "cursor-grabbing select-none touch-none ring-1 ring-white/60"
+                : !isFocused && !isLoading
+                  ? "cursor-grab touch-none"
+                  : "cursor-text"
+            )}
             placeholder="¿Qué estás pensando?"
             rows={1}
             disabled={isLoading}
             value={storyTextContent}
             onChange={onChangeHandler}
             onPaste={onPasteHandler}
+            onFocus={() => setIsFocused(true)}
+            onBlur={() => setIsFocused(false)}
+            onPointerDown={onTextareaPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerCancel}
           />
         </div>
 
         <div className="absolute left-0 bottom-0 flex flex-col gap-3 w-full p-4 bg-linear-to-t from-black to-transparent z-10">
-          {selectedImageFiles[0] &&
+          {selectedImageFiles[0] && (
             <Tooltip>
               <TooltipTrigger asChild>
                 <button
+                  type="button"
                   className="absolute top-0 left-4 -translate-y-[100%] p-2 rounded-full text-white bg-black/30 cursor-pointer z-10"
-                  onClick={() => setImageSize(imageSize === "contain" ? "cover" : "contain")}
+                  onClick={() =>
+                    setImageSize(imageSize === "contain" ? "cover" : "contain")
+                  }
                 >
-                  {imageSize === "contain" &&
+                  {imageSize === "contain" && (
                     <Expand className="size-6 stroke-1" aria-hidden />
-                  }
+                  )}
 
-                  {imageSize === "cover" &&
+                  {imageSize === "cover" && (
                     <Minimize className="size-6 stroke-1" aria-hidden />
-                  }
+                  )}
 
                   <span className="sr-only">
                     {imageSize === "contain" ? "Expandir imagen" : "Contraer imagen"}
@@ -212,7 +249,7 @@ const CreateStoryModal = () => {
                 </span>
               </TooltipContent>
             </Tooltip>
-          }
+          )}
 
           <div className="flex justify-between gap-4 w-full">
             <StoryColorPicker onSelect={(color) => setSelectedBgColor(color)} />
@@ -221,6 +258,7 @@ const CreateStoryModal = () => {
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
+                    type="button"
                     className="flex justify-center items-center gap-1 w-8 h-8 rounded-full text-neutral-900 bg-white hover:bg-neutral-100 cursor-pointer"
                     size="icon"
                     onClick={() => fileInputRef.current?.click()}
@@ -238,10 +276,11 @@ const CreateStoryModal = () => {
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
+                    type="button"
                     className="flex justify-center items-center gap-1 w-8 h-8 rounded-full text-neutral-900 bg-white hover:bg-neutral-100 cursor-pointer"
                     size="icon"
                     onClick={() => {
-                    setStoryTextColor(storyTextColor === "#fff" ? "#000" : "#fff");
+                      setStoryTextColor(storyTextColor === "#fff" ? "#000" : "#fff");
                     }}
                   >
                     <TypeOutline className="size-5 text-neutral-600" aria-hidden />
@@ -255,6 +294,7 @@ const CreateStoryModal = () => {
               </Tooltip>
 
               <Button
+                type="button"
                 className="flex justify-center items-center gap-1 w-8 h-8 rounded-full text-neutral-900 bg-white hover:bg-neutral-100 cursor-pointer"
                 size="icon"
                 onClick={toggleTextBgColor}
@@ -266,6 +306,7 @@ const CreateStoryModal = () => {
           </div>
 
           <Button
+            type="button"
             className="gap-1 text-base font-light bg-[#4F39F6] hover:bg-[#331fcf] transition-colors cursor-pointer"
             size="sm"
             disabled={isLoading}
@@ -279,7 +320,6 @@ const CreateStoryModal = () => {
           </Button>
         </div>
 
-
         {/* Input oculto del selector de imagen */}
         <input
           ref={fileInputRef}
@@ -292,7 +332,7 @@ const CreateStoryModal = () => {
         />
       </DialogContent>
     </Dialog>
-  )
-}
+  );
+};
 
-export default CreateStoryModal
+export default CreateStoryModal;

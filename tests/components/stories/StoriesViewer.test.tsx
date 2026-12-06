@@ -536,4 +536,60 @@ describe("StoriesViewer y StoryProgressBar", () => {
       });
     });
   });
+
+  describe("posicionamiento del texto en el visor", () => {
+    it("renderiza el texto en las coordenadas personalizadas de la historia y usa fallback centrado (50%, 50%) si textPosition no está definido", async () => {
+      const user = userEvent.setup();
+
+      const storiesPayload = buildMockUserWithStories({
+        _id: authorUser._id,
+        clerkId: authorUser.clerkId,
+        fullName: authorUser.fullName,
+        username: authorUser.username,
+        stories: [
+          buildMockStory({
+            _id: "st_pos_custom",
+            user: authorUser,
+            content: "Texto en esquina superior",
+            textColor: "#000",
+            textBgColor: "#fff",
+            textPosition: { x: 24.5, y: 22.75 },
+          }),
+          buildMockStory({
+            _id: "st_pos_legacy",
+            user: authorUser,
+            content: "Historia legada centrada",
+            textPosition: undefined,
+          }),
+        ],
+      });
+
+      server.use(
+        http.get("/api/stories/:username", () =>
+          HttpResponse.json({ data: storiesPayload })
+        ),
+        http.put("/api/stories/seen/:storyId", () =>
+          HttpResponse.json({ message: "ok" })
+        )
+      );
+
+      const { container } = renderViewer({ loggedUser: viewerUser });
+
+      expect(await screen.findByText("Texto en esquina superior")).toBeInTheDocument();
+
+      const customWrapper = screen.getByTestId("story-viewer-text-wrapper");
+      const customBox = screen.getByTestId("story-viewer-text-box");
+      expect(customWrapper.style.left).toBe("24.5%");
+      expect(customWrapper.style.top).toBe("22.75%");
+      expect(customBox.style.backgroundColor).toBe("rgb(255, 255, 255)");
+
+      // Avanzar a la historia legada sin textPosition y comprobar fallback a (50%, 50%)
+      await user.click(getNextButton(container)!);
+      expect(await screen.findByText("Historia legada centrada")).toBeInTheDocument();
+
+      const legacyWrapper = screen.getByTestId("story-viewer-text-wrapper");
+      expect(legacyWrapper.style.left).toBe("50%");
+      expect(legacyWrapper.style.top).toBe("50%");
+    });
+  });
 });

@@ -300,6 +300,68 @@ describe("storiesServices (useCreateStory, useToggleLikeStory, useMarkStoryAsSee
       expect(useCreatePublicationModal.getState().open).toBe(true);
       expect(useCreatePublicationModal.getState().publicationType).toBe("story");
     });
+
+    it("serializa textPosition en FormData usando { x: 50, y: 50 } por defecto o las coordenadas personalizadas normalizadas", async () => {
+      const receivedPositions: Array<{ x: number; y: number }> = [];
+
+      server.use(
+        http.post("/api/stories/create", async ({ request }) => {
+          const formData = await request.formData();
+          const rawPosition = formData.get("textPosition");
+          if (typeof rawPosition === "string") {
+            receivedPositions.push(JSON.parse(rawPosition));
+          }
+          return HttpResponse.json({ data: buildMockStory() });
+        })
+      );
+
+      // 1. Sin storyTextPosition => fallback { x: 50, y: 50 }
+      const { result: defaultHook } = renderHook(
+        () =>
+          useCreateStory({
+            storyTextContent: "Centrada",
+            selectedImageFiles: [],
+            selectdBgColor: { name: "blue", value: "#1d4ed8" },
+            storyTextColor: "#fff",
+            storyTextBgColor: "transparent",
+            imageSize: "cover",
+          }),
+        { wrapper: createWrapper(queryClient) }
+      );
+
+      act(() => {
+        defaultHook.current.createStory();
+      });
+
+      await waitFor(() => {
+        expect(receivedPositions).toHaveLength(1);
+      });
+      expect(receivedPositions[0]).toEqual({ x: 50, y: 50 });
+
+      // 2. Con storyTextPosition personalizada => redondea y normaliza en [0, 100]
+      const { result: customHook } = renderHook(
+        () =>
+          useCreateStory({
+            storyTextContent: "Movida",
+            selectedImageFiles: [],
+            selectdBgColor: { name: "blue", value: "#1d4ed8" },
+            storyTextColor: "#fff",
+            storyTextBgColor: "#000",
+            imageSize: "cover",
+            storyTextPosition: { x: 28.456, y: 71.234 },
+          }),
+        { wrapper: createWrapper(queryClient) }
+      );
+
+      act(() => {
+        customHook.current.createStory();
+      });
+
+      await waitFor(() => {
+        expect(receivedPositions).toHaveLength(2);
+      });
+      expect(receivedPositions[1]).toEqual({ x: 28.46, y: 71.23 });
+    });
   });
 
   describe("useToggleLikeStory", () => {

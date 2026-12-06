@@ -15,6 +15,7 @@ import { useAuthContext } from "@/providers/AuthProvider";
 import { useGetUserStories, useMarkStoryAsSeen, useToggleLikeStory } from "@/services/stories";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { errorMessage } from "@/utils/errorMessage";
+import { resolveStoryTextPosition } from "@/utils/storyTextPlacement";
 
 interface Props {
   storiesUsername: string | null;
@@ -58,6 +59,7 @@ const StoriesViewer = (props: Props) => {
 
   const currentStory = stories.find((story) => story._id === activeStoryId);
   const hasMedia = currentStory?.mediaType === "image";
+  const resolvedTextPosition = resolveStoryTextPosition(currentStory?.textPosition);
 
   // Marcar la historia como vista si no es el creador de la misma
   useEffect(() => {
@@ -290,15 +292,25 @@ const StoriesViewer = (props: Props) => {
             {/* Contenido de texto del story (si lo hay) */}
             {currentStory.content && (
               <div
-                style={{ backgroundColor: currentStory.textBgColor }}
-                className="w-full max-w-[90%] h-auto mx-auto my-auto p-2 translate-y-[-20px] rounded-md"
+                data-testid="story-viewer-text-wrapper"
+                style={{
+                  left: `${resolvedTextPosition.x}%`,
+                  top: `${resolvedTextPosition.y}%`,
+                }}
+                className="absolute w-full max-w-[calc(100%-2.5rem)] -translate-x-1/2 -translate-y-1/2 flex justify-center pointer-events-none z-[5]"
               >
-                <p
-                  style={{ color: currentStory?.textColor }}
-                  className="text-2xl text-center leading-tight text-shadow-lg font-semibold whitespace-pre-wrap"
+                <div
+                  data-testid="story-viewer-text-box"
+                  style={{ backgroundColor: currentStory.textBgColor }}
+                  className="w-fit max-w-full px-3 py-2 rounded-md"
                 >
-                  {currentStory.content}
-                </p>
+                  <p
+                    style={{ color: currentStory?.textColor }}
+                    className="text-2xl text-center leading-tight text-shadow-lg font-semibold whitespace-pre-wrap [overflow-wrap:anywhere]"
+                  >
+                    {currentStory.content}
+                  </p>
+                </div>
               </div>
             )}
 

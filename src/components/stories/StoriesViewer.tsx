@@ -15,7 +15,11 @@ import { useAuthContext } from "@/providers/AuthProvider";
 import { useGetUserStories, useMarkStoryAsSeen, useToggleLikeStory } from "@/services/stories";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { errorMessage } from "@/utils/errorMessage";
-import { resolveStoryTextPosition } from "@/utils/storyTextPlacement";
+import {
+  resolveStoryTextAlign,
+  resolveStoryTextPosition,
+  resolveStoryTextSize,
+} from "@/utils/storyTextPlacement";
 
 interface Props {
   storiesUsername: string | null;
@@ -60,6 +64,8 @@ const StoriesViewer = (props: Props) => {
   const currentStory = stories.find((story) => story._id === activeStoryId);
   const hasMedia = currentStory?.mediaType === "image";
   const resolvedTextPosition = resolveStoryTextPosition(currentStory?.textPosition);
+  const resolvedTextSize = resolveStoryTextSize(currentStory?.textSize);
+  const resolvedTextAlign = resolveStoryTextAlign(currentStory?.textAlign);
 
   // Marcar la historia como vista si no es el creador de la misma
   useEffect(() => {
@@ -305,8 +311,12 @@ const StoriesViewer = (props: Props) => {
                   className="w-fit max-w-full px-3 py-2 rounded-md"
                 >
                   <p
-                    style={{ color: currentStory?.textColor }}
-                    className="text-2xl text-center leading-tight text-shadow-lg font-semibold whitespace-pre-wrap [overflow-wrap:anywhere]"
+                    style={{
+                      color: currentStory?.textColor,
+                      fontSize: `${resolvedTextSize}px`,
+                      textAlign: resolvedTextAlign,
+                    }}
+                    className="leading-tight text-shadow-lg font-semibold whitespace-pre-wrap [overflow-wrap:anywhere]"
                   >
                     {currentStory.content}
                   </p>

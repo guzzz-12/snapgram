@@ -1,5 +1,9 @@
 import { http, HttpResponse } from "msw";
-import { parseStoryTextPosition } from "@/utils/storyTextPlacement";
+import {
+  parseStoryTextPosition,
+  resolveStoryTextAlign,
+  resolveStoryTextSize,
+} from "@/utils/storyTextPlacement";
 import { buildMockStory, buildMockUserWithStories } from "./factories";
 
 export const handlers = [
@@ -27,6 +31,8 @@ export const handlers = [
     const textColor = extractField("textColor") ?? "#fff";
     const textBgColor = extractField("textBgColor") ?? "transparent";
     const textPosition = parseStoryTextPosition(extractField("textPosition"));
+    const textSize = resolveStoryTextSize(extractField("textSize"));
+    const textAlign = resolveStoryTextAlign(extractField("textAlign"));
     const imageSize =
       (extractField("imageSize") as "cover" | "contain") ?? "cover";
 
@@ -38,6 +44,8 @@ export const handlers = [
         textColor,
         textBgColor,
         textPosition,
+        textSize,
+        textAlign,
         imageSize,
       }),
     });

@@ -537,8 +537,8 @@ describe("StoriesViewer y StoryProgressBar", () => {
     });
   });
 
-  describe("posicionamiento del texto en el visor", () => {
-    it("renderiza el texto en las coordenadas personalizadas de la historia y usa fallback centrado (50%, 50%) si textPosition no está definido", async () => {
+  describe("posicionamiento, tamaño y alineación del texto en el visor", () => {
+    it("renderiza el texto con posición, tamaño y alineación personalizados y usa fallbacks seguros si no están definidos", async () => {
       const user = userEvent.setup();
 
       const storiesPayload = buildMockUserWithStories({
@@ -554,12 +554,16 @@ describe("StoriesViewer y StoryProgressBar", () => {
             textColor: "#000",
             textBgColor: "#fff",
             textPosition: { x: 24.5, y: 22.75 },
+            textSize: 34,
+            textAlign: "right",
           }),
           buildMockStory({
             _id: "st_pos_legacy",
             user: authorUser,
             content: "Historia legada centrada",
             textPosition: undefined,
+            textSize: undefined,
+            textAlign: undefined,
           }),
         ],
       });
@@ -575,21 +579,24 @@ describe("StoriesViewer y StoryProgressBar", () => {
 
       const { container } = renderViewer({ loggedUser: viewerUser });
 
-      expect(await screen.findByText("Texto en esquina superior")).toBeInTheDocument();
-
+      const customParagraph = await screen.findByText("Texto en esquina superior");
       const customWrapper = screen.getByTestId("story-viewer-text-wrapper");
       const customBox = screen.getByTestId("story-viewer-text-box");
       expect(customWrapper.style.left).toBe("24.5%");
       expect(customWrapper.style.top).toBe("22.75%");
       expect(customBox.style.backgroundColor).toBe("rgb(255, 255, 255)");
+      expect(customParagraph.style.fontSize).toBe("34px");
+      expect(customParagraph.style.textAlign).toBe("right");
 
-      // Avanzar a la historia legada sin textPosition y comprobar fallback a (50%, 50%)
+      // Avanzar a la historia legada sin metadatos y comprobar fallbacks (50%, 50%, 24px, center)
       await user.click(getNextButton(container)!);
-      expect(await screen.findByText("Historia legada centrada")).toBeInTheDocument();
+      const legacyParagraph = await screen.findByText("Historia legada centrada");
 
       const legacyWrapper = screen.getByTestId("story-viewer-text-wrapper");
       expect(legacyWrapper.style.left).toBe("50%");
       expect(legacyWrapper.style.top).toBe("50%");
+      expect(legacyParagraph.style.fontSize).toBe("24px");
+      expect(legacyParagraph.style.textAlign).toBe("center");
     });
   });
 });

@@ -301,21 +301,29 @@ describe("storiesServices (useCreateStory, useToggleLikeStory, useMarkStoryAsSee
       expect(useCreatePublicationModal.getState().publicationType).toBe("story");
     });
 
-    it("serializa textPosition en FormData usando { x: 50, y: 50 } por defecto o las coordenadas personalizadas normalizadas", async () => {
-      const receivedPositions: Array<{ x: number; y: number }> = [];
+    it("serializa textPosition, textSize y textAlign en FormData con valores por defecto o personalizados normalizados", async () => {
+      const receivedPayloads: Array<{
+        textPosition: { x: number; y: number };
+        textSize: FormDataEntryValue | null;
+        textAlign: FormDataEntryValue | null;
+      }> = [];
 
       server.use(
         http.post("/api/stories/create", async ({ request }) => {
           const formData = await request.formData();
           const rawPosition = formData.get("textPosition");
           if (typeof rawPosition === "string") {
-            receivedPositions.push(JSON.parse(rawPosition));
+            receivedPayloads.push({
+              textPosition: JSON.parse(rawPosition),
+              textSize: formData.get("textSize"),
+              textAlign: formData.get("textAlign"),
+            });
           }
           return HttpResponse.json({ data: buildMockStory() });
         })
       );
 
-      // 1. Sin storyTextPosition => fallback { x: 50, y: 50 }
+      // Sin props opcionales => fallbacks { x: 50, y: 50 }, "24" y "center"
       const { result: defaultHook } = renderHook(
         () =>
           useCreateStory({
@@ -334,11 +342,15 @@ describe("storiesServices (useCreateStory, useToggleLikeStory, useMarkStoryAsSee
       });
 
       await waitFor(() => {
-        expect(receivedPositions).toHaveLength(1);
+        expect(receivedPayloads).toHaveLength(1);
       });
-      expect(receivedPositions[0]).toEqual({ x: 50, y: 50 });
+      expect(receivedPayloads[0]).toEqual({
+        textPosition: { x: 50, y: 50 },
+        textSize: "24",
+        textAlign: "center",
+      });
 
-      // 2. Con storyTextPosition personalizada => redondea y normaliza en [0, 100]
+      // Con valores personalizados => redondea y normaliza rangos
       const { result: customHook } = renderHook(
         () =>
           useCreateStory({
@@ -349,6 +361,8 @@ describe("storiesServices (useCreateStory, useToggleLikeStory, useMarkStoryAsSee
             storyTextBgColor: "#000",
             imageSize: "cover",
             storyTextPosition: { x: 28.456, y: 71.234 },
+            storyTextSize: 36,
+            storyTextAlign: "right",
           }),
         { wrapper: createWrapper(queryClient) }
       );
@@ -358,9 +372,13 @@ describe("storiesServices (useCreateStory, useToggleLikeStory, useMarkStoryAsSee
       });
 
       await waitFor(() => {
-        expect(receivedPositions).toHaveLength(2);
+        expect(receivedPayloads).toHaveLength(2);
       });
-      expect(receivedPositions[1]).toEqual({ x: 28.46, y: 71.23 });
+      expect(receivedPayloads[1]).toEqual({
+        textPosition: { x: 28.46, y: 71.23 },
+        textSize: "36",
+        textAlign: "right",
+      });
     });
   });
 

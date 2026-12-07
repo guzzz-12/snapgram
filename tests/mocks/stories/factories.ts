@@ -9,6 +9,8 @@ export const buildMockStory = (overrides?: Partial<StoryType>): StoryType => ({
   textColor: "#fff",
   textBgColor: "transparent",
   textPosition: { x: 50, y: 50 },
+  textSize: 24,
+  textAlign: "center",
   mediaUrl: "",
   mediaType: "text",
   backgroundColor: "#1d4ed8",

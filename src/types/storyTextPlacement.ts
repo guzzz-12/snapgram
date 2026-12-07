@@ -55,6 +55,25 @@ export const STORY_DRAG_THRESHOLD_PX = 5;
 /** Tolerancia (en %) para activar el imán (snap) hacia el centro horizontal/vertical (50%) */
 export const STORY_CENTER_SNAP_TOLERANCE_PERCENT = 1.5;
 
+/** Alineaciones horizontales soportadas para el texto de una historia */
+export type StoryTextAlign = "left" | "center" | "right";
+
+/** Ciclo ordenado de alineaciones al alternar desde la barra de herramientas */
+export const STORY_TEXT_ALIGNMENTS: readonly StoryTextAlign[] = [
+  "center",
+  "left",
+  "right",
+] as const;
+
+/** Alineación centrada por defecto (compatible con historias previas) */
+export const DEFAULT_STORY_TEXT_ALIGN: StoryTextAlign = "center";
+
+/** Rango ergonómico del tamaño de fuente en px (24px equivale a Tailwind text-2xl) */
+export const STORY_TEXT_SIZE_MIN = 16;
+export const STORY_TEXT_SIZE_MAX = 40;
+export const DEFAULT_STORY_TEXT_SIZE = 24;
+export const STORY_TEXT_SIZE_PAGE_STEP = 4;
+
 /** Pasos de desplazamiento (en %) al mover el texto con el teclado */
 export const STORY_KEYBOARD_STEP_PERCENT = 2;
 export const STORY_KEYBOARD_FAST_STEP_PERCENT = 5;

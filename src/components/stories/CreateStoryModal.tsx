@@ -1,7 +1,19 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Expand, Image, Minimize, Palette, Plus, TypeOutline } from "lucide-react";
+import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
+  ArrowLeft,
+  Expand,
+  Image,
+  Minimize,
+  Palette,
+  Plus,
+  TypeOutline,
+} from "lucide-react";
 import StoryColorPicker, { COLORS } from "./StoryColorPicker";
 import StoryTextDragOverlay from "./StoryTextDragOverlay";
+import StoryTextSizeSlider from "./StoryTextSizeSlider";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -17,6 +29,12 @@ import { useCreateStory } from "@/services/stories";
 import useImagePicker from "@/hooks/useImagePicker";
 import { useCreatePublicationModal } from "@/hooks/useCreatePublicationModal";
 import { useStoryTextPlacement } from "@/hooks/useStoryTextPlacement";
+import {
+  DEFAULT_STORY_TEXT_ALIGN,
+  DEFAULT_STORY_TEXT_SIZE,
+  STORY_TEXT_ALIGNMENTS,
+  type StoryTextAlign,
+} from "@/types/storyTextPlacement";
 import { cn } from "@/lib/utils";
 
 const TEXT_BG_COLORS: ("transparent" | "#fff" | "#000")[] = [
@@ -24,6 +42,12 @@ const TEXT_BG_COLORS: ("transparent" | "#fff" | "#000")[] = [
   "#fff",
   "#000",
 ];
+
+const TEXT_ALIGN_LABELS: Record<StoryTextAlign, string> = {
+  left: "Izquierda",
+  center: "Centrada",
+  right: "Derecha",
+};
 
 const CreateStoryModal = () => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -33,6 +57,12 @@ const CreateStoryModal = () => {
   const [storyTextBgColor, setStoryTextBgColor] = useState<
     "transparent" | "#fff" | "#000"
   >(TEXT_BG_COLORS[0]);
+  const [storyTextSize, setStoryTextSize] = useState<number>(
+    DEFAULT_STORY_TEXT_SIZE
+  );
+  const [storyTextAlign, setStoryTextAlign] = useState<StoryTextAlign>(
+    DEFAULT_STORY_TEXT_ALIGN
+  );
   const [selectdBgColor, setSelectedBgColor] = useState<{
     name: string;
     value: string;
@@ -77,6 +107,9 @@ const CreateStoryModal = () => {
     isOpen: isStoryModalOpen,
     storyTextContent,
     setStoryTextContent,
+    storyTextSize,
+    onStoryTextSizeChange: setStoryTextSize,
+    storyTextAlign,
   });
 
   // Limpiar todo el estado del creador al cerrar el modal
@@ -85,6 +118,8 @@ const CreateStoryModal = () => {
       setStoryTextContent("");
       setStoryTextColor("#fff");
       setStoryTextBgColor(TEXT_BG_COLORS[0]);
+      setStoryTextSize(DEFAULT_STORY_TEXT_SIZE);
+      setStoryTextAlign(DEFAULT_STORY_TEXT_ALIGN);
       setSelectedBgColor(COLORS[0]);
       setImageSize("cover");
       setSelectedImageFiles([]);
@@ -111,6 +146,15 @@ const CreateStoryModal = () => {
     setStoryTextBgColor(TEXT_BG_COLORS[nextIndex]);
   };
 
+  // Alternar la alineación horizontal del texto (centrada -> izquierda -> derecha)
+  const toggleTextAlign = () => {
+    const index = STORY_TEXT_ALIGNMENTS.indexOf(storyTextAlign);
+    if (index === -1) return;
+
+    const nextIndex = index + 1 === STORY_TEXT_ALIGNMENTS.length ? 0 : index + 1;
+    setStoryTextAlign(STORY_TEXT_ALIGNMENTS[nextIndex]);
+  };
+
   // Crear la historia
   const { createStory, isLoading } = useCreateStory({
     storyTextContent,
@@ -120,6 +164,8 @@ const CreateStoryModal = () => {
     storyTextBgColor,
     imageSize,
     storyTextPosition: textPosition,
+    storyTextSize,
+    storyTextAlign,
   });
 
   return (
@@ -189,14 +235,18 @@ const CreateStoryModal = () => {
             ref={textareaRef}
             data-position-x={textPosition.x}
             data-position-y={textPosition.y}
+            data-text-size={storyTextSize}
+            data-text-align={storyTextAlign}
             style={{
               color: storyTextColor,
               backgroundColor: storyTextBgColor,
+              fontSize: `${storyTextSize}px`,
+              textAlign: storyTextAlign,
               maxHeight: maxSafeHeight > 0 ? `${maxSafeHeight}px` : "100%",
               transform: `translate3d(${pixelOffset.x}px, ${pixelOffset.y}px, 0)`,
             }}
             className={cn(
-              "flex justify-center items-center w-[auto] max-w-[calc(100%-2.5rem)] min-h-0 px-3 pt-0 pb-2 !text-2xl text-center leading-tight text-shadow-lg font-semibold resize-none bg-transparent shadow-none border-none [overflow-wrap:anywhere] overflow-y-hidden focus:outline-none focus:border-none focus-visible:outline-none focus-visible:ring-0 placeholder:text-white scrollbar scrollbar-track-transparent scrollbar-thumb-transparent z-[5]",
+              "flex justify-center items-center w-[auto] max-w-[calc(100%-2.5rem)] min-h-0 p-0! leading-tight text-shadow-lg font-semibold resize-none bg-transparent shadow-none border-none [overflow-wrap:anywhere] overflow-y-hidden focus:outline-none focus:border-none focus-visible:outline-none focus-visible:ring-0 placeholder:text-white scrollbar scrollbar-track-transparent scrollbar-thumb-transparent z-[5]",
               isDragging
                 ? "cursor-grabbing select-none touch-none ring-1 ring-white/60"
                 : !isFocused && !isLoading
@@ -217,6 +267,13 @@ const CreateStoryModal = () => {
             onPointerCancel={onPointerCancel}
           />
         </div>
+
+        <StoryTextSizeSlider
+          value={storyTextSize}
+          disabled={isLoading}
+          isTextDragging={isDragging}
+          onChange={setStoryTextSize}
+        />
 
         <div className="absolute left-0 bottom-0 flex flex-col gap-3 w-full p-4 bg-linear-to-t from-black to-transparent z-10">
           {selectedImageFiles[0] && (
@@ -277,6 +334,34 @@ const CreateStoryModal = () => {
                 <TooltipTrigger asChild>
                   <Button
                     type="button"
+                    data-align={storyTextAlign}
+                    className="flex justify-center items-center gap-1 w-8 h-8 rounded-full text-neutral-900 bg-white hover:bg-neutral-100 cursor-pointer"
+                    size="icon"
+                    disabled={isLoading}
+                    onClick={toggleTextAlign}
+                  >
+                    {storyTextAlign === "left" && (
+                      <AlignLeft className="size-5 text-neutral-600" aria-hidden />
+                    )}
+                    {storyTextAlign === "center" && (
+                      <AlignCenter className="size-5 text-neutral-600" aria-hidden />
+                    )}
+                    {storyTextAlign === "right" && (
+                      <AlignRight className="size-5 text-neutral-600" aria-hidden />
+                    )}
+                    <span className="sr-only">Cambiar alineación del texto</span>
+                  </Button>
+                </TooltipTrigger>
+
+                <TooltipContent>
+                  <p>Alineación: {TEXT_ALIGN_LABELS[storyTextAlign]}</p>
+                </TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
                     className="flex justify-center items-center gap-1 w-8 h-8 rounded-full text-neutral-900 bg-white hover:bg-neutral-100 cursor-pointer"
                     size="icon"
                     onClick={() => {
@@ -293,15 +378,23 @@ const CreateStoryModal = () => {
                 </TooltipContent>
               </Tooltip>
 
-              <Button
-                type="button"
-                className="flex justify-center items-center gap-1 w-8 h-8 rounded-full text-neutral-900 bg-white hover:bg-neutral-100 cursor-pointer"
-                size="icon"
-                onClick={toggleTextBgColor}
-              >
-                <Palette className="size-5 text-neutral-600" aria-hidden />
-                <span className="sr-only">Cambiar color del fondo del texto</span>
-              </Button>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    className="flex justify-center items-center gap-1 w-8 h-8 rounded-full text-neutral-900 bg-white hover:bg-neutral-100 cursor-pointer"
+                    size="icon"
+                    onClick={toggleTextBgColor}
+                  >
+                    <Palette className="size-5 text-neutral-600" aria-hidden />
+                    <span className="sr-only">Cambiar color del fondo del texto</span>
+                  </Button>
+                </TooltipTrigger>
+
+                <TooltipContent>
+                  <p>Cambiar color del fondo del texto</p>
+                </TooltipContent>
+              </Tooltip>
             </div>
           </div>
 

@@ -11,7 +11,9 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import {
+  DEFAULT_STORY_TEXT_ALIGN,
   DEFAULT_STORY_TEXT_POSITION,
+  DEFAULT_STORY_TEXT_SIZE,
   STORY_DRAG_THRESHOLD_PX,
   STORY_EDITOR_SAFE_MARGINS,
   STORY_KEYBOARD_FAST_STEP_PERCENT,
@@ -19,15 +21,17 @@ import {
   type StoryAlignmentGuides,
   type StoryLayoutMetrics,
   type StorySafeMargins,
+  type StoryTextAlign,
   type StoryTextPosition,
 } from "@/types/storyTextPlacement";
 import {
   clampStoryTextPosition,
   computePixelOffsetFromCenter,
+  findMaxFittingFontSize,
+  fitPastedTextAtSelection,
   getMaxSafeDimensions,
   pointerDeltaToPosition,
   resolveDragPosition,
-  truncateTextToMaxHeight,
 } from "@/utils/storyTextPlacement";
 
 interface DragSession {
@@ -44,6 +48,9 @@ interface UseStoryTextPlacementParams {
   isOpen: boolean;
   storyTextContent: string;
   setStoryTextContent: (value: string) => void;
+  storyTextSize?: number;
+  onStoryTextSizeChange?: (size: number) => void;
+  storyTextAlign?: StoryTextAlign;
   disabled?: boolean;
   safeMargins?: StorySafeMargins;
 }
@@ -90,13 +97,17 @@ export const useStoryTextPlacement = ({
   isOpen,
   storyTextContent,
   setStoryTextContent,
+  storyTextSize = DEFAULT_STORY_TEXT_SIZE,
+  onStoryTextSizeChange,
+  storyTextAlign = DEFAULT_STORY_TEXT_ALIGN,
   disabled = false,
   safeMargins = STORY_EDITOR_SAFE_MARGINS,
 }: UseStoryTextPlacementParams) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const prevTextRef = useRef("");
-  const isPastedRef = useRef(false);
+  const pendingCaretPositionRef = useRef<number | null>(null);
+  const lastFittingTextSizeRef = useRef(storyTextSize);
   const dragSessionRef = useRef<DragSession | null>(null);
   const textPositionRef = useRef<StoryTextPosition>({ ...DEFAULT_STORY_TEXT_POSITION });
 
@@ -104,7 +115,6 @@ export const useStoryTextPlacement = ({
     ...DEFAULT_STORY_TEXT_POSITION,
   });
   const [charLimitReached, setCharLimitReached] = useState(false);
-  const [pasteRevision, setPasteRevision] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
   const [alignmentGuides, setAlignmentGuides] =
@@ -181,7 +191,8 @@ export const useStoryTextPlacement = ({
   const resetPlacement = useCallback(() => {
     const centered = { ...DEFAULT_STORY_TEXT_POSITION };
     prevTextRef.current = "";
-    isPastedRef.current = false;
+    pendingCaretPositionRef.current = null;
+    lastFittingTextSizeRef.current = DEFAULT_STORY_TEXT_SIZE;
     dragSessionRef.current = null;
     textPositionRef.current = centered;
 
@@ -193,7 +204,7 @@ export const useStoryTextPlacement = ({
     setLayoutMetrics(INITIAL_METRICS);
   }, []);
 
-  // Evaluar límite de caracteres, truncado al pegar y auto-clamp de posición antes del repintado
+  // Evaluar límite de caracteres, reflow por tamaño de fuente, restauración de caret y auto-clamp
   useLayoutEffect(() => {
     if (!isOpen || !containerRef.current || !textareaRef.current) {
       return;
@@ -201,6 +212,13 @@ export const useStoryTextPlacement = ({
 
     const container = containerRef.current;
     const textarea = textareaRef.current;
+
+    if (pendingCaretPositionRef.current !== null) {
+      const nextCaret = pendingCaretPositionRef.current;
+      pendingCaretPositionRef.current = null;
+      textarea.setSelectionRange?.(nextCaret, nextCaret);
+    }
+
     const { width: containerWidth, height: containerHeight } =
       getElementSize(container);
     const { maxHeight: maxSafeHeight } = getMaxSafeDimensions(
@@ -209,36 +227,45 @@ export const useStoryTextPlacement = ({
       safeMargins
     );
 
-    if (isPastedRef.current) {
-      isPastedRef.current = false;
-
-      const fittedText = truncateTextToMaxHeight(
+    if (
+      onStoryTextSizeChange &&
+      storyTextSize > lastFittingTextSizeRef.current &&
+      maxSafeHeight > 0 &&
+      textarea.scrollHeight > maxSafeHeight
+    ) {
+      const fittingSize = findMaxFittingFontSize(
         textarea,
-        storyTextContent,
+        lastFittingTextSizeRef.current,
+        storyTextSize,
         maxSafeHeight
       );
-      const reached = maxSafeHeight > 0 && textarea.scrollHeight >= maxSafeHeight;
+      lastFittingTextSizeRef.current = fittingSize;
 
-      prevTextRef.current = fittedText;
-      setCharLimitReached(reached);
-
-      if (fittedText !== storyTextContent) {
-        setStoryTextContent(fittedText);
+      if (fittingSize !== storyTextSize) {
+        setCharLimitReached(true);
+        onStoryTextSizeChange(fittingSize);
         return;
       }
-    } else {
-      const reached = maxSafeHeight > 0 && textarea.scrollHeight >= maxSafeHeight;
-      setCharLimitReached(reached);
-      prevTextRef.current = storyTextContent;
+    } else if (
+      storyTextSize <= lastFittingTextSizeRef.current ||
+      maxSafeHeight <= 0 ||
+      textarea.scrollHeight <= maxSafeHeight
+    ) {
+      lastFittingTextSizeRef.current = storyTextSize;
     }
+
+    const reached = maxSafeHeight > 0 && textarea.scrollHeight >= maxSafeHeight;
+    setCharLimitReached(reached);
+    prevTextRef.current = storyTextContent;
 
     syncLayoutAndClamp();
   }, [
     isOpen,
     storyTextContent,
-    pasteRevision,
+    storyTextSize,
+    storyTextAlign,
     safeMargins,
-    setStoryTextContent,
+    onStoryTextSizeChange,
     syncLayoutAndClamp,
   ]);
 
@@ -269,8 +296,6 @@ export const useStoryTextPlacement = ({
 
   const onChangeHandler = useCallback(
     (e: ChangeEvent<HTMLTextAreaElement>) => {
-      isPastedRef.current = false;
-
       if (
         charLimitReached &&
         e.target.value.length > prevTextRef.current.length
@@ -289,13 +314,48 @@ export const useStoryTextPlacement = ({
       e.preventDefault();
       if (disabled) return;
 
-      const text = e.clipboardData.getData("text/plain");
-      isPastedRef.current = true;
-      prevTextRef.current = text;
-      setStoryTextContent(text);
-      setPasteRevision((rev) => rev + 1);
+      const container = containerRef.current;
+      const textarea = textareaRef.current;
+      const pastedText = e.clipboardData.getData("text/plain");
+
+      if (!container || !textarea) {
+        return;
+      }
+
+      const selectionStart = textarea.selectionStart ?? storyTextContent.length;
+      const selectionEnd = textarea.selectionEnd ?? selectionStart;
+      const { width: containerWidth, height: containerHeight } =
+        getElementSize(container);
+      const { maxHeight: maxSafeHeight } = getMaxSafeDimensions(
+        containerWidth,
+        containerHeight,
+        safeMargins
+      );
+
+      const { text: nextText, caretPosition } = fitPastedTextAtSelection(
+        textarea,
+        storyTextContent,
+        pastedText,
+        selectionStart,
+        selectionEnd,
+        maxSafeHeight
+      );
+
+      prevTextRef.current = nextText;
+      setCharLimitReached(
+        maxSafeHeight > 0 && textarea.scrollHeight >= maxSafeHeight
+      );
+
+      if (nextText === storyTextContent) {
+        textarea.setSelectionRange?.(caretPosition, caretPosition);
+        syncLayoutAndClamp();
+        return;
+      }
+
+      pendingCaretPositionRef.current = caretPosition;
+      setStoryTextContent(nextText);
     },
-    [disabled, setStoryTextContent]
+    [disabled, safeMargins, setStoryTextContent, storyTextContent, syncLayoutAndClamp]
   );
 
   const onHandlePointerDown = useCallback(

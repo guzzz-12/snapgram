@@ -89,6 +89,8 @@ export type StoryType = {
     x: number;
     y: number;
   };
+  textSize?: number;
+  textAlign?: "left" | "center" | "right";
   mediaUrl: string;
   mediaType: "text" | "image" | "video";
   backgroundColor: string;

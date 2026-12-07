@@ -3,11 +3,15 @@ import { STORY_EDITOR_SAFE_MARGINS } from "@/types/storyTextPlacement";
 import {
   clampStoryTextPosition,
   computePixelOffsetFromCenter,
+  findMaxFittingFontSize,
+  fitPastedTextAtSelection,
   getMaxSafeDimensions,
   parseStoryTextPosition,
   pointerDeltaToPosition,
   resolveDragPosition,
+  resolveStoryTextAlign,
   resolveStoryTextPosition,
+  resolveStoryTextSize,
   truncateTextToMaxHeight,
 } from "@/utils/storyTextPlacement";
 
@@ -159,6 +163,76 @@ describe("storyTextPlacement utils", () => {
       const result = truncateTextToMaxHeight(textarea, "A🔥B🚀C🎉", 424);
       expect(result).toBe("A🔥B🚀");
       expect(Array.from(result)).toHaveLength(4);
+    });
+  });
+
+  describe("resolveStoryTextSize y resolveStoryTextAlign", () => {
+    it("normaliza el tamaño de fuente al rango [16, 40] con fallback a 24px", () => {
+      expect(resolveStoryTextSize(undefined)).toBe(24);
+      expect(resolveStoryTextSize("invalido")).toBe(24);
+      expect(resolveStoryTextSize(8)).toBe(16);
+      expect(resolveStoryTextSize(99)).toBe(40);
+      expect(resolveStoryTextSize("31.6")).toBe(32);
+    });
+
+    it("normaliza la alineación aceptando left, center y right con fallback a center", () => {
+      expect(resolveStoryTextAlign("left")).toBe("left");
+      expect(resolveStoryTextAlign("center")).toBe("center");
+      expect(resolveStoryTextAlign("right")).toBe("right");
+      expect(resolveStoryTextAlign("justify")).toBe("center");
+      expect(resolveStoryTextAlign(undefined)).toBe("center");
+    });
+  });
+
+  describe("fitPastedTextAtSelection", () => {
+    it("inserta el texto pegado en la posición del caret y reemplaza únicamente el rango seleccionado", () => {
+      const textarea = document.createElement("textarea");
+      vi.spyOn(textarea, "scrollHeight", "get").mockReturnValue(80);
+
+      // Inserción en medio de "Hola mundo" en índice 5 ("Hola |mundo")
+      expect(
+        fitPastedTextAtSelection(textarea, "Hola mundo", "gran ", 5, 5, 424)
+      ).toEqual({
+        text: "Hola gran mundo",
+        caretPosition: 10,
+      });
+
+      // Reemplazo de selección "mundo" [5, 10]
+      expect(
+        fitPastedTextAtSelection(textarea, "Hola mundo", "Snapgram", 5, 10, 424)
+      ).toEqual({
+        text: "Hola Snapgram",
+        caretPosition: 13,
+      });
+    });
+
+    it("recorta únicamente el texto pegado al alcanzar el límite sin borrar el texto existente alrededor", () => {
+      const textarea = document.createElement("textarea");
+      vi.spyOn(textarea, "scrollHeight", "get").mockImplementation(() => {
+        return Array.from(textarea.value).length * 100;
+      });
+
+      // "H!" mide 200px; con maxSafeHeight=424 caben exactamente 2 caracteres pegados en medio
+      expect(
+        fitPastedTextAtSelection(textarea, "H!", "🔥🚀🎉XYZ", 1, 1, 424)
+      ).toEqual({
+        text: "H🔥🚀!",
+        caretPosition: 5,
+      });
+    });
+  });
+
+  describe("findMaxFittingFontSize", () => {
+    it("encuentra el mayor tamaño de fuente que cabe sin desbordar maxSafeHeight", () => {
+      const textarea = document.createElement("textarea");
+      vi.spyOn(textarea, "scrollHeight", "get").mockImplementation(() => {
+        const size = Number.parseInt(textarea.style.fontSize || "24", 10);
+        return size * 14;
+      });
+
+      // maxSafeHeight = 424 => 30 * 14 = 420 <= 424, pero 31 * 14 = 434 > 424
+      expect(findMaxFittingFontSize(textarea, 24, 40, 424)).toBe(30);
+      expect(textarea.style.fontSize).toBe("30px");
     });
   });
 });

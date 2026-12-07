@@ -311,28 +311,47 @@ describe("CreateStoryModal", () => {
     await user.type(textarea, "{Backspace}");
     expect(textarea).toHaveValue("Hola");
 
-    // 2. Pegar texto largo: scrollHeight dinámico proporcional a la longitud (100px por carácter)
-    // Con containerHeight=600, el límite es 480px => solo caben 4 caracteres (400px < 480px)
+    // 2. Pegar texto en la posición del caret y recortar el excedente sin borrar el texto existente
+    // Con containerHeight=600, maxSafeHeight=424px y 100px por carácter => caben 4 caracteres en total.
     vi.spyOn(HTMLTextAreaElement.prototype, "scrollHeight", "get").mockImplementation(
       function (this: HTMLTextAreaElement) {
         return this.value.length * 100;
       }
     );
 
-    const pasteEvent = new Event("paste", { bubbles: true, cancelable: true });
-    Object.defineProperty(pasteEvent, "clipboardData", {
+    // Borrar "la" dejando "Ho" (200px) y pegar "ABCDEFGHIJ" al final del caret (índice 2)
+    await user.type(textarea, "{Backspace}{Backspace}");
+    expect(textarea).toHaveValue("Ho");
+    textarea.setSelectionRange(2, 2);
+
+    const pasteAppendEvent = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(pasteAppendEvent, "clipboardData", {
       value: { getData: () => "ABCDEFGHIJ" }
     });
-    fireEvent(textarea, pasteEvent);
+    fireEvent(textarea, pasteAppendEvent);
 
-    // onPaste debe prevenir el pegado nativo del navegador
-    expect(pasteEvent.defaultPrevented).toBe(true);
+    // onPaste debe prevenir el pegado nativo del navegador e insertar solo lo que cabe tras "Ho"
+    expect(pasteAppendEvent.defaultPrevented).toBe(true);
+
+    await waitFor(() => {
+      expect(textarea).toHaveValue("HoAB");
+    });
+    expect(textarea.selectionStart).toBe(4);
+    expect(textarea.selectionEnd).toBe(4);
+
+    // Seleccionar todo [0, 4] y pegar "ABCDEFGHIJ" reemplaza la selección y recorta a "ABCD"
+    textarea.setSelectionRange(0, 4);
+    const pasteReplaceEvent = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(pasteReplaceEvent, "clipboardData", {
+      value: { getData: () => "ABCDEFGHIJ" }
+    });
+    fireEvent(textarea, pasteReplaceEvent);
 
     await waitFor(() => {
       expect(textarea).toHaveValue("ABCD");
     });
 
-    // Al agregar un 5to carácter (500px >= 480px) alcanza el límite y bloquea el 6to, pero permite borrar y volver a escribir
+    // Al agregar un 5to carácter (500px >= 424px) alcanza el límite y bloquea el 6to, pero permite borrar y volver a escribir
     await user.type(textarea, "E");
     expect(textarea).toHaveValue("ABCDE");
 
@@ -342,7 +361,7 @@ describe("CreateStoryModal", () => {
     await user.type(textarea, "{Backspace}");
     expect(textarea).toHaveValue("ABCD");
 
-    // Al bajar de 480px (400px < 480px) se desbloquea nuevamente la escritura
+    // Al bajar de 424px (400px < 424px) se desbloquea nuevamente la escritura
     await user.type(textarea, "Z");
     expect(textarea).toHaveValue("ABCDZ");
   });
@@ -555,5 +574,130 @@ describe("CreateStoryModal", () => {
     expect(reopenedTextarea).toHaveValue("");
     expect(reopenedTextarea).toHaveAttribute("data-position-x", "50");
     expect(reopenedTextarea).toHaveAttribute("data-position-y", "50");
+  });
+
+  it("permite escalar el tamaño de fuente con el slider vertical, alternar alineaciones y enviar textSize y textAlign en FormData", async () => {
+    const user = userEvent.setup();
+    let capturedRawBody = "";
+
+    server.use(
+      http.post("/api/stories/create", async ({ request }) => {
+        capturedRawBody = await request.text();
+        return HttpResponse.json({ data: buildMockStory() });
+      })
+    );
+
+    renderModal();
+
+    const textarea = screen.getByPlaceholderText(
+      "¿Qué estás pensando?"
+    ) as HTMLTextAreaElement;
+    const sizeSlider = screen.getByRole("slider", { name: "Tamaño del texto" });
+    const alignBtn = screen.getByRole("button", {
+      name: "Cambiar alineación del texto",
+    });
+
+    // Valores iniciales: 24px y centrado
+    expect(textarea.style.fontSize).toBe("24px");
+    expect(textarea.style.textAlign).toBe("center");
+    expect(sizeSlider).toHaveAttribute("aria-orientation", "vertical");
+    expect(sizeSlider).toHaveAttribute("aria-valuemin", "16");
+    expect(sizeSlider).toHaveAttribute("aria-valuemax", "40");
+    expect(sizeSlider).toHaveAttribute("aria-valuenow", "24");
+
+    await user.type(textarea, "Texto adaptable");
+
+    // Escalar con arrastre vertical en el slider (pista de 200px: y=100 top => 40px, y=300 bottom => 16px)
+    vi.spyOn(sizeSlider, "getBoundingClientRect").mockReturnValue({
+      top: 100,
+      bottom: 300,
+      left: 10,
+      right: 34,
+      width: 24,
+      height: 200,
+      x: 10,
+      y: 100,
+      toJSON: () => ({}),
+    });
+
+    // Click en el 75% desde abajo (y=150) => 16 + 0.75 * 24 = 34px
+    fireEvent.pointerDown(sizeSlider, { pointerId: 1, button: 0, clientY: 150 });
+    expect(screen.getByTestId("story-text-size-badge")).toHaveTextContent("34px");
+    expect(textarea.style.fontSize).toBe("34px");
+
+    // Intentar superar los límites con puntero y teclado: debe respetarse [16, 40]
+    fireEvent.pointerMove(sizeSlider, { pointerId: 1, clientY: -200 });
+    expect(textarea.style.fontSize).toBe("40px");
+    fireEvent.pointerUp(sizeSlider, { pointerId: 1, clientY: -200 });
+
+    fireEvent.keyDown(sizeSlider, { key: "Home" });
+    expect(textarea.style.fontSize).toBe("16px");
+    fireEvent.keyDown(sizeSlider, { key: "PageUp" });
+    expect(textarea.style.fontSize).toBe("20px");
+    fireEvent.keyDown(sizeSlider, { key: "ArrowUp" });
+    expect(textarea.style.fontSize).toBe("21px");
+
+    // Ciclar alineación: center -> left -> right -> center -> left
+    await user.click(alignBtn);
+    expect(textarea.style.textAlign).toBe("left");
+    await user.click(alignBtn);
+    expect(textarea.style.textAlign).toBe("right");
+    await user.click(alignBtn);
+    expect(textarea.style.textAlign).toBe("center");
+    await user.click(alignBtn);
+    expect(textarea.style.textAlign).toBe("left");
+
+    // Publicar y verificar textSize y textAlign en FormData
+    await user.click(screen.getByRole("button", { name: "Publicar historia" }));
+
+    await waitFor(() => {
+      expect(useCreatePublicationModal.getState().open).toBe(false);
+    });
+
+    expect(capturedRawBody).toMatch(/name="textSize"\r?\n\r?\n21\b/);
+    expect(capturedRawBody).toMatch(/name="textAlign"\r?\n\r?\nleft\b/);
+  });
+
+  it("limita el incremento de fuente sin borrar texto si el reflow desborda la altura segura e inserta texto pegado desde el caret", async () => {
+    const user = userEvent.setup();
+
+    renderModal();
+
+    const textarea = screen.getByPlaceholderText(
+      "¿Qué estás pensando?"
+    ) as HTMLTextAreaElement;
+    const sizeSlider = screen.getByRole("slider", { name: "Tamaño del texto" });
+
+    // Escribir texto y pegar exactamente en medio desde el caret sin reemplazar el resto
+    await user.type(textarea, "Hola mundo");
+    textarea.setSelectionRange(5, 5);
+
+    const midPasteEvent = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(midPasteEvent, "clipboardData", {
+      value: { getData: () => "gran " },
+    });
+    fireEvent(textarea, midPasteEvent);
+
+    await waitFor(() => {
+      expect(textarea).toHaveValue("Hola gran mundo");
+    });
+    expect(textarea.selectionStart).toBe(10);
+    expect(textarea.selectionEnd).toBe(10);
+
+    // Simular scrollHeight dependiente del fontSize (fontSize * 14):
+    // Con maxSafeHeight=424, 30px (420px) cabe, pero 40px (560px) desborda -> debe ajustarse a 30px sin perder texto
+    vi.spyOn(HTMLTextAreaElement.prototype, "scrollHeight", "get").mockImplementation(
+      function (this: HTMLTextAreaElement) {
+        const currentFontSize = Number.parseInt(this.style.fontSize || "24", 10);
+        return currentFontSize * 14;
+      }
+    );
+
+    fireEvent.keyDown(sizeSlider, { key: "End" });
+
+    await waitFor(() => {
+      expect(textarea.style.fontSize).toBe("30px");
+    });
+    expect(textarea).toHaveValue("Hola gran mundo");
   });
 });

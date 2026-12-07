@@ -1,10 +1,16 @@
 import {
+  DEFAULT_STORY_TEXT_ALIGN,
   DEFAULT_STORY_TEXT_POSITION,
+  DEFAULT_STORY_TEXT_SIZE,
   STORY_CENTER_SNAP_TOLERANCE_PERCENT,
   STORY_EDITOR_SAFE_MARGINS,
+  STORY_TEXT_ALIGNMENTS,
+  STORY_TEXT_SIZE_MAX,
+  STORY_TEXT_SIZE_MIN,
   type StoryAlignmentGuides,
   type StoryLayoutMetrics,
   type StorySafeMargins,
+  type StoryTextAlign,
   type StoryTextPosition,
 } from "@/types/storyTextPlacement";
 
@@ -200,6 +206,155 @@ export const computePixelOffsetFromCenter = (
     x: containerWidth > 0 ? ((position.x - 50) / 100) * containerWidth : 0,
     y: containerHeight > 0 ? ((position.y - 50) / 100) * containerHeight : 0,
   };
+};
+
+/**
+ * Normaliza un tamaño de fuente (número o cadena numérica) dentro del rango
+ * ergonómico [STORY_TEXT_SIZE_MIN, STORY_TEXT_SIZE_MAX], con fallback a 24px.
+ */
+export const resolveStoryTextSize = (size?: unknown): number => {
+  if (typeof size === "number" && Number.isFinite(size)) {
+    return Math.round(clampNumber(size, STORY_TEXT_SIZE_MIN, STORY_TEXT_SIZE_MAX));
+  }
+
+  if (typeof size === "string" && size.trim().length > 0) {
+    const parsed = Number(size.trim());
+    if (Number.isFinite(parsed)) {
+      return Math.round(clampNumber(parsed, STORY_TEXT_SIZE_MIN, STORY_TEXT_SIZE_MAX));
+    }
+  }
+
+  return DEFAULT_STORY_TEXT_SIZE;
+};
+
+/**
+ * Normaliza la alineación horizontal del texto, con fallback seguro a "center".
+ */
+export const resolveStoryTextAlign = (align?: unknown): StoryTextAlign => {
+  if (
+    typeof align === "string" &&
+    (STORY_TEXT_ALIGNMENTS as readonly string[]).includes(align)
+  ) {
+    return align as StoryTextAlign;
+  }
+
+  return DEFAULT_STORY_TEXT_ALIGN;
+};
+
+/**
+ * Inserta texto pegado desde la posición actual del caret (o reemplazando únicamente
+ * el rango seleccionado [selectionStart, selectionEnd]) sin sobrescribir el resto del
+ * texto existente. Si el resultado desborda maxSafeHeight, recorta únicamente el tramo
+ * pegado con búsqueda binaria O(log N) sobre puntos de código Unicode.
+ */
+export const fitPastedTextAtSelection = (
+  textarea: HTMLTextAreaElement,
+  currentText: string,
+  pastedText: string,
+  selectionStart: number,
+  selectionEnd: number,
+  maxSafeHeight: number
+): { text: string; caretPosition: number } => {
+  const safeStart = clampNumber(selectionStart, 0, currentText.length);
+  const safeEnd = clampNumber(selectionEnd, safeStart, currentText.length);
+  const before = currentText.slice(0, safeStart);
+  const after = currentText.slice(safeEnd);
+
+  if (maxSafeHeight <= 0) {
+    textarea.value = "";
+    return { text: "", caretPosition: 0 };
+  }
+
+  const fullCandidate = `${before}${pastedText}${after}`;
+  textarea.value = fullCandidate;
+  if (textarea.scrollHeight < maxSafeHeight) {
+    return {
+      text: fullCandidate,
+      caretPosition: before.length + pastedText.length,
+    };
+  }
+
+  // Verificar si el texto base sin la porción pegada todavía cabe en el área segura
+  const baseWithoutPaste = `${before}${after}`;
+  textarea.value = baseWithoutPaste;
+  if (textarea.scrollHeight >= maxSafeHeight) {
+    // Si el texto previo ya estaba al límite, preservarlo intacto sin perder caracteres
+    textarea.value = currentText;
+    return {
+      text: currentText,
+      caretPosition: safeEnd,
+    };
+  }
+
+  const pastedCodePoints = Array.from(pastedText);
+  let low = 0;
+  let high = pastedCodePoints.length - 1;
+  let bestLength = 0;
+
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    const partialPaste = pastedCodePoints.slice(0, mid).join("");
+    textarea.value = `${before}${partialPaste}${after}`;
+
+    if (textarea.scrollHeight < maxSafeHeight) {
+      bestLength = mid;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+
+  const fittedPaste = pastedCodePoints.slice(0, bestLength).join("");
+  const finalText = `${before}${fittedPaste}${after}`;
+  textarea.value = finalText;
+
+  return {
+    text: finalText,
+    caretPosition: before.length + fittedPaste.length,
+  };
+};
+
+/**
+ * Encuentra mediante búsqueda binaria el mayor tamaño de fuente entero dentro de
+ * [minFittingSize, targetSize] que no desborda maxSafeHeight, evitando recortar o
+ * eliminar texto del usuario al escalar hacia arriba.
+ */
+export const findMaxFittingFontSize = (
+  textarea: HTMLTextAreaElement,
+  minFittingSize: number,
+  targetSize: number,
+  maxSafeHeight: number
+): number => {
+  const safeMin = resolveStoryTextSize(minFittingSize);
+  const safeTarget = resolveStoryTextSize(targetSize);
+
+  if (maxSafeHeight <= 0 || safeTarget <= safeMin) {
+    return safeTarget;
+  }
+
+  textarea.style.fontSize = `${safeTarget}px`;
+  if (textarea.scrollHeight <= maxSafeHeight) {
+    return safeTarget;
+  }
+
+  let low = safeMin;
+  let high = safeTarget - 1;
+  let bestSize = safeMin;
+
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    textarea.style.fontSize = `${mid}px`;
+
+    if (textarea.scrollHeight <= maxSafeHeight) {
+      bestSize = mid;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+
+  textarea.style.fontSize = `${bestSize}px`;
+  return bestSize;
 };
 
 /**

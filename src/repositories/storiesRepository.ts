@@ -1,7 +1,11 @@
 import type { StoryType } from "@/types/global";
-import type { StoryTextPosition } from "@/types/storyTextPlacement";
+import type { StoryTextAlign, StoryTextPosition } from "@/types/storyTextPlacement";
 import { axiosInstance } from "@/utils/axiosInstance";
-import { resolveStoryTextPosition } from "@/utils/storyTextPlacement";
+import {
+  resolveStoryTextAlign,
+  resolveStoryTextPosition,
+  resolveStoryTextSize,
+} from "@/utils/storyTextPlacement";
 
 export type CreateStoryProps = {
   storyTextContent: string;
@@ -11,6 +15,8 @@ export type CreateStoryProps = {
   storyTextBgColor: "transparent" | "#fff" | "#000";
   imageSize: "cover" | "contain";
   storyTextPosition?: StoryTextPosition;
+  storyTextSize?: number;
+  storyTextAlign?: StoryTextAlign;
 };
 
 /** Función para crear una historia */
@@ -23,11 +29,15 @@ export const createStoryFn = async (props: CreateStoryProps) => {
     storyTextBgColor,
     imageSize,
     storyTextPosition,
+    storyTextSize,
+    storyTextAlign,
   } = props;
 
   if (!storyTextContent && !selectedImageFiles[0]) return;
 
   const normalizedTextPosition = resolveStoryTextPosition(storyTextPosition);
+  const normalizedTextSize = resolveStoryTextSize(storyTextSize);
+  const normalizedTextAlign = resolveStoryTextAlign(storyTextAlign);
   const formData = new FormData();
 
   if (selectedImageFiles[0]) {
@@ -39,6 +49,8 @@ export const createStoryFn = async (props: CreateStoryProps) => {
   formData.append("textColor", storyTextColor);
   formData.append("textBgColor", storyTextBgColor);
   formData.append("textPosition", JSON.stringify(normalizedTextPosition));
+  formData.append("textSize", String(normalizedTextSize));
+  formData.append("textAlign", normalizedTextAlign);
   formData.append("mediaType", selectedImageFiles[0] ? "image" : "text");
   imageSize && formData.append("imageSize", imageSize);
 

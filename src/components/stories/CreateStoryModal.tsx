@@ -215,6 +215,30 @@ const CreateStoryModal = () => {
           className="relative flex justify-center items-center w-full h-full grow p-0 rounded-md overflow-hidden"
           onPointerDown={onCanvasPointerDown}
         >
+          {selectedImagePreviews[0] && (
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 bg-black overflow-hidden pointer-events-none z-0"
+            >
+              {/* Fondo desenfocado y atenuado para áreas fuera de la imagen */}
+              <div
+                style={{
+                  backgroundImage: `url(${selectedImagePreviews[0]})`,
+                }}
+                className="absolute inset-0 bg-cover bg-center bg-no-repeat scale-125 blur-2xl brightness-50"
+              />
+
+              {/* Imagen real de la historia */}
+              <div
+                style={{
+                  backgroundImage: `url(${selectedImagePreviews[0]})`,
+                  backgroundSize: imageSize,
+                }}
+                className="absolute inset-0 bg-center bg-no-repeat"
+              />
+            </div>
+          )}
+
           <StoryTextDragOverlay
             hasText={storyTextContent.length > 0}
             disabled={isLoading}

@@ -160,10 +160,6 @@ const StoriesViewer = (props: Props) => {
     <div
       style={{
         backgroundColor: currentStory?.backgroundColor || "#000000",
-        backgroundImage: hasMedia ? `url(${currentStory?.mediaUrl})` : "",
-        backgroundSize: currentStory?.imageSize,
-        backgroundPosition: hasMedia ? "center" : "",
-        backgroundRepeat: hasMedia ? "no-repeat" : "",
       }}
       className="w-full h-full rounded-md"
     >
@@ -173,6 +169,30 @@ const StoriesViewer = (props: Props) => {
 
       {!isLoading && currentStory &&
         <div className="relative flex flex-col gap-4 w-full h-full">
+          {hasMedia && currentStory.mediaUrl && (
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 bg-black rounded-md overflow-hidden pointer-events-none z-0"
+            >
+              {/* Fondo desenfocado y atenuado para áreas fuera de la imagen */}
+              <div
+                style={{
+                  backgroundImage: `url(${currentStory.mediaUrl})`,
+                }}
+                className="absolute inset-0 bg-cover bg-center bg-no-repeat scale-125 blur-2xl brightness-50"
+              />
+
+              {/* Imagen real de la historia */}
+              <div
+                style={{
+                  backgroundImage: `url(${currentStory.mediaUrl})`,
+                  backgroundSize: currentStory.imageSize,
+                }}
+                className="absolute inset-0 bg-center bg-no-repeat"
+              />
+            </div>
+          )}
+
           {stories.length > 1 && (
             <>
               <div className="absolute top-0 left-0 flex justify-center items-center h-full px-1 translate-x-[-90%] z-10">
